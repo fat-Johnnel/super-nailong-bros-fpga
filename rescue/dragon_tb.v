@@ -297,21 +297,18 @@ module dragon_io_tb;
         end
     endtask
     reg [11:0] hud_pixel;
-    integer x,y,fd,pose_pixels,pose;
+    integer x,y,fd,pose_pixels,pose,changed_rows;
     initial begin
         if (top.video.power_dragon_pixel(22,9)==0 ||
             top.video.power_dragon_pixel(1,0)!=0) $fatal(1,"wide milk dragon pose");
         if (top.video.egg_pixel(11,12)!=6 || top.video.egg_pixel(0,0)!=0)
             $fatal(1,"egg sprite eye and transparency");
-        for(pose=1;pose<=5;pose=pose+1) begin
-            pose_pixels=0;
-            for(y=0;y<64;y=y+1)
-                for(x=0;x<48;x=x+1)
-                    if(top.video.stage2_pixel(x,y,pose)!=top.video.stage2_pixel(x,y,pose-1)) begin
-                        if (y<45) $fatal(1,"the head or torso moved between leg cels");
-                        pose_pixels=pose_pixels+1;
-                    end
-            if(pose_pixels<18) $fatal(1,"neighboring stage-two poses lack a distinct leg shape");
+        for(pose=1;pose<8;pose=pose+1) begin
+            changed_rows=0;
+            for(y=0;y<45;y=y+1)
+                if(top.video.stage2_rows[pose*64+y]!=top.video.stage2_rows[(pose-1)*64+y])
+                    changed_rows=changed_rows+1;
+            if(changed_rows<5) $fatal(1,"neighboring stage-two poses lack upper-body motion");
         end
         ps2_byte(8'he0); ps2_byte(8'h74);
         if(!top.keys[1]) $fatal(1,"PS/2 arrow make");
@@ -390,6 +387,38 @@ module dragon_io_tb;
         top.game.ex[1]=272; top.game.estate[1]=0; top.game.enemy_defeat[1]={2'b11,5'd8};
         sample_pixel(556,366);
         if ({red,green,blue}!=12'h6ed) $fatal(1,"bubble rim renders above the enemy");
+
+        top.game.form=1;
+        top.game.player_x=96; top.game.feet=208; top.game.height=32;
+        top.game.grounded=1; top.game.facing_left=0;
+        sample_pixel(204,415);
+        if (top.video.stage2_pose!=0 || {red,green,blue}!=12'h754)
+            $fatal(1,"stage-two idle foot must meet the floor on the final sprite row");
+        sample_pixel(205,415);
+        if ({red,green,blue}!=12'hacd) $fatal(1,"transparent pixel beside the stage-two foot");
+        top.game.facing_left=1;
+        sample_pixel(219,415);
+        if ({red,green,blue}!=12'hea3) $fatal(1,"stage-two sprite must mirror around the hitbox");
+        top.game.facing_left=0;
+        top.game.stride=3;
+        sample_pixel(220,415);
+        if (top.video.stage2_pose!=3 || {red,green,blue}!=12'h864)
+            $fatal(1,"stage-two running pose follows the stride");
+        top.game.grounded=0; top.game.vy=-9'sd16;
+        sample_pixel(212,368);
+        if (top.video.stage2_pose!=5) $fatal(1,"stage-two rising pose");
+        top.game.vy=9'sd16;
+        sample_pixel(212,368);
+        if (top.video.stage2_pose!=6) $fatal(1,"stage-two falling pose");
+        top.game.grounded=1; top.game.vy=0; top.game.landing_frames=3;
+        sample_pixel(202,415);
+        if (top.video.stage2_pose!=7 || {red,green,blue}!=12'h754)
+            $fatal(1,"stage-two landing pose keeps the feet planted");
+        top.game.landing_frames=0; top.game.height=16;
+        sample_pixel(202,415);
+        if (top.video.stage2_pose!=7 || {red,green,blue}!=12'h754)
+            $fatal(1,"stage-two crouch keeps the last sprite row aligned with the floor");
+        top.game.height=32; top.game.stride=0;
 
         // Render the final scene at the same camera position used in gameplay.
         top.game.camera=1472;

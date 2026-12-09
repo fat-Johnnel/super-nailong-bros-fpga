@@ -56,6 +56,11 @@ module dragon_video (
     wire [11:0] dx = world_x-player_x;
     wire [11:0] power_dx = dx+12'd4;
     wire [8:0] dy = y-head;
+    wire [5:0] sprite_y_next = {dy[4:0],v[0]};
+    // Sample the lower pixel of each pair when crouching so the sole stays on the floor.
+    wire [5:0] stage2_y = height == 32 ? sprite_y_next : {sprite_y_next[4:0],1'b1};
+    wire [2:0] stage2_pose = !grounded ? (rising ? 3'd5 : 3'd6) :
+                            height != 32 || landing || braking ? 3'd7 : stride;
     wire [10:0] ix = world_x-item_x;
     wire [8:0] iy = y-item_y;
     wire [15:0] bumped = block_at(1'b0,bump_id);
@@ -130,6 +135,7 @@ module dragon_video (
     reg [3:0] tile = 0, px = 0, py = 0;
     reg [4:0] sprite_x = 0, power_x = 0;
     reg [5:0] sprite_y = 0, stage2_x = 0;
+    reg [575:0] stage2_row = 0;
     reg [3:0] item_px = 0, item_py = 0, enemy_px = 0, enemy_py = 0;
     reg player_here = 0, coin_here = 0, item_here = 0, fire_here = 0, enemy_here = 0;
     reg turtle_here = 0, shell_here = 0;
@@ -150,9 +156,11 @@ module dragon_video (
         pixel_odd_x <= h[0]; pixel_odd_y <= v[0];
         px <= tx; py <= tile_y_next; tile <= tile_next;
         sprite_x <= facing_left ? ~{dx[3:0],h[0]} : {dx[3:0],h[0]};
-        sprite_y <= {dy[4:0],v[0]};
+        sprite_y <= sprite_y_next;
         power_x <= facing_left ? 5'd23-power_dx[4:0] : power_dx[4:0];
         stage2_x <= facing_left ? 6'd47-{power_dx[4:0],h[0]} : {power_dx[4:0],h[0]};
+        // Read the block ROM alongside the raster coordinates to keep the VGA latency.
+        stage2_row <= stage2_rows[{stage2_pose,stage2_y}];
         player_here <= status != 1 && (form != 0 ? power_dx < 24 : dx < 16) && dy < height && (invincible == 0 || !invincible[2]);
         coin_here <= coin_next;
         item_here <= !intro && !cellar && item != 0 && ix < 14 && iy < 14;
@@ -166,9 +174,8 @@ module dragon_video (
     wire [5:0] hud_col = sx[8:3];
     reg [7:0] letter;
     reg [11:0] ink, color, player_rgb, opening_sign;
-    wire [5:0] stage2_y = height == 32 ? sprite_y : {sprite_y[4:0],1'b0};
-    wire [2:0] stage2_pose = !grounded ? 3'd5 : landing ? 3'd0 : braking ? 3'd1 : stride;
-    wire [11:0] stage2_rgb = stage2_pixel(stage2_x,stage2_y,stage2_pose);
+    wire [9:0] stage2_offset = 4'd12*stage2_x;
+    wire [11:0] stage2_rgb = stage2_row[stage2_offset+:12];
     wire [4:0] egg_bob = landing ? 5'd3 : !grounded && rising ? 5'd0 :
                         stride == 1 || stride == 3 ? 5'd2 : 5'd1;
     wire [2:0] egg = sprite_y >= egg_bob ?

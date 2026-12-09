@@ -33,6 +33,8 @@ module dragon_game (
     output wire [17:0] fire_heights,
     output wire [1:0] fire_live
 );
+    `include "dragon_map.vh"
+
     initial begin
         player_x = INTRO_SPAWN;
         camera = INTRO_CAMERA;
@@ -60,7 +62,6 @@ module dragon_game (
         item_y = 0;
         item = 0;
     end
-    `include "dragon_map.vh"
     localparam IDLE=0, INPUTS=1, MOVE_X=2, MOVE_Y=3, BUMP=4, COLLECT=5,
                ITEM=6, ENEMY=7, FIRE=8, FINISH=9;
     localparam PLAY=0, LOST=1, WON=3, RESCUE=4, DYING=5;
