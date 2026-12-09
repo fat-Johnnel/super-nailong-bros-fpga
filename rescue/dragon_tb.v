@@ -7,7 +7,7 @@ module dragon_tb;
     integer short_peak, long_peak;
     reg saw_bounce, saw_fall, saw_landing;
     reg [4:0] stride_seen;
-    integer intro_frames;
+    integer intro_frames, bubble_frame;
     reg [3:0] sound_count;
     task frame;
         begin
@@ -87,11 +87,17 @@ module dragon_tb;
         dut.form=2;
         dut.estate[0]=0; dut.estate[1]=0;
         run=1; frame();
+        if (!dut.bubble_blowing) $fatal(1,"first bubble starts the attack pose");
         attack=1; frame(); attack=0; run=0; frame();
         if (dut.fire_live!=2'b11) $fatal(1,"two fireball slots");
         saw_bounce=0;
-        repeat(20) begin
+        for (bubble_frame=0; bubble_frame<20; bubble_frame=bubble_frame+1) begin
+            // The second launch refreshes the pose. A press with both slots full does not.
+            attack=bubble_frame==4;
             frame();
+            if (dut.bubble_blowing !== (bubble_frame<4))
+                $fatal(1,"attack pose must hold for six frames after a successful launch");
+            if (attack && dut.fire_live!=2'b11) $fatal(1,"blocked launch requires full slots");
             if ((dut.fire_live[0] && dut.fvy[0]<0) || (dut.fire_live[1] && dut.fvy[1]<0))
                 saw_bounce=1;
         end
@@ -119,8 +125,12 @@ module dragon_tb;
         if (dut.status!=4 || dut.rescue_frame!=84) $fatal(1,"rescue scene playback");
         repeat(37) frame();
         if (dut.status!=3 || dut.audio_state!=2) $fatal(1,"rescue scene should end in win with clear audio");
+        repeat(8) frame();
+        if (dut.status!=3 || dut.rescue_frame!=96 || dut.audio_state!=2)
+            $fatal(1,"the ending animation must loop while the win screen is held");
         start=1; frame(); start=0; frame();
-        if (dut.status!=0 || dut.audio_state!=0) $fatal(1,"restart resets to silent cover");
+        if (dut.status!=0 || dut.audio_state!=0 || dut.rescue_frame!=0)
+            $fatal(1,"restart resets to silent cover");
         dut.time_left=1; dut.elapsed_pixels=24580000; right=1; frame();
         if (dut.status!=5 || dut.lives!=2 || dut.death_frame!=0 || dut.audio_state!=3)
             $fatal(1,"timeout should trigger death animation and consume one life");
@@ -297,10 +307,10 @@ module dragon_io_tb;
         end
     endtask
     reg [11:0] hud_pixel;
-    integer x,y,fd,pose_pixels,pose,changed_rows;
+    integer x,y,fd,pose_pixels,player_pixels,pose,changed_rows;
     initial begin
-        if (top.video.power_dragon_pixel(22,9)==0 ||
-            top.video.power_dragon_pixel(1,0)!=0) $fatal(1,"wide milk dragon pose");
+        if (top.video.power_dragon_pixel(22,9,0)==0 ||
+            top.video.power_dragon_pixel(1,0,0)!=0) $fatal(1,"wide milk dragon pose");
         if (top.video.egg_pixel(11,12)!=6 || top.video.egg_pixel(0,0)!=0)
             $fatal(1,"egg sprite eye and transparency");
         for(pose=1;pose<8;pose=pose+1) begin
@@ -394,15 +404,15 @@ module dragon_io_tb;
         sample_pixel(204,415);
         if (top.video.stage2_pose!=0 || {red,green,blue}!=12'h754)
             $fatal(1,"stage-two idle foot must meet the floor on the final sprite row");
-        sample_pixel(205,415);
+        sample_pixel(206,415);
         if ({red,green,blue}!=12'hacd) $fatal(1,"transparent pixel beside the stage-two foot");
         top.game.facing_left=1;
         sample_pixel(219,415);
-        if ({red,green,blue}!=12'hea3) $fatal(1,"stage-two sprite must mirror around the hitbox");
+        if ({red,green,blue}!=12'h754) $fatal(1,"stage-two sprite must mirror around the hitbox");
         top.game.facing_left=0;
         top.game.stride=3;
         sample_pixel(220,415);
-        if (top.video.stage2_pose!=3 || {red,green,blue}!=12'h864)
+        if (top.video.stage2_pose!=3 || {red,green,blue}!=12'h754)
             $fatal(1,"stage-two running pose follows the stride");
         top.game.grounded=0; top.game.vy=-9'sd16;
         sample_pixel(212,368);
@@ -420,11 +430,29 @@ module dragon_io_tb;
             $fatal(1,"stage-two crouch keeps the last sprite row aligned with the floor");
         top.game.height=32; top.game.stride=0;
 
+        top.game.form=2; top.game.stride=3;
+        sample_pixel(224,410);
+        if ({red,green,blue}!=12'hfc5) $fatal(1,"stage-three run draws the advancing foot");
+        top.game.bubble_pose_frames=6;
+        sample_pixel(224,374);
+        if ({red,green,blue}!=12'h121) $fatal(1,"stage-three blow overrides the running pose");
+        top.game.facing_left=1;
+        sample_pixel(190,374);
+        if ({red,green,blue}!=12'h121) $fatal(1,"stage-three blow mirrors with facing");
+        top.game.bubble_pose_frames=0; top.game.stride=0; top.game.facing_left=0;
+
         // Render the final scene at the same camera position used in gameplay.
         top.game.camera=1472;
         top.game.player_x=1681;
         top.game.form=1;
         top.game.height=32;
+        top.game.status=4; top.game.rescue_frame=83;
+        sample_pixel(470,370);
+        if (top.video.ending_laugh) $fatal(1,"keep the walk animation until the characters meet");
+        top.game.rescue_frame=84;
+        sample_pixel(470,370);
+        if (!top.video.ending_laugh) $fatal(1,"start laughing once the walk ends");
+        top.game.status=3;
         top.game.rescue_frame=120;
         top.video.h=0; top.video.v=238;
         while(top.video.v!=240 || top.video.h!=2) @(negedge top.pixel_clk);
@@ -432,19 +460,21 @@ module dragon_io_tb;
         fd=$fopen("/tmp/dragon-rescue.ppm","wb");
         if (!fd) $fatal(1,"could not save rescue simulation");
         $fwrite(fd,"P6\n640 190\n255\n");
-        pose_pixels=0;
+        pose_pixels=0; player_pixels=0;
         for(y=240;y<430;y=y+1) begin
             for(x=0;x<800;x=x+1) begin
                 if(x<640) begin
                     $fwrite(fd,"%c%c%c",{red,red},{green,green},{blue,blue});
-                    if (top.video.dounai_here && top.video.dounai != 0)
-                        pose_pixels=pose_pixels+1;
+                    if (top.video.ending_here && top.video.ending_rgb != 0)
+                        if (x >= 466) pose_pixels=pose_pixels+1;
+                        else player_pixels=player_pixels+1;
                 end
                 @(negedge top.pixel_clk);
             end
         end
         $fclose(fd);
-        if (pose_pixels < 100) $fatal(1,"rescue character missing from final scene");
+        if (pose_pixels < 100 || player_pixels < 100)
+            $fatal(1,"both characters must be laughing in the final scene");
         $display("PASS: PS/2 make/break, full VGA raster and rescue station");
         $finish;
     end

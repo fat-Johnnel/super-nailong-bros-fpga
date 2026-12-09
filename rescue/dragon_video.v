@@ -10,7 +10,7 @@ module dragon_video (
     input [2:0] status,
     input [6:0] rescue_frame, death_frame,
     input [2:0] stride,
-    input rising, landing,
+    input rising, landing, bubble_blowing,
     input [6:0] invincible,
     input cellar,
     input [23:0] score,
@@ -41,6 +41,7 @@ module dragon_video (
     `include "stage2_art.vh"
     `include "rescue_art.vh"
     `include "dounai_art.vh"
+    `include "ending_art.vh"
     `include "title_art.vh"
 
     // 25 MHz, VGA 640x480. Repeat each logical pixel in both axes.
@@ -61,6 +62,14 @@ module dragon_video (
     wire [5:0] stage2_y = height == 32 ? sprite_y_next : {sprite_y_next[4:0],1'b1};
     wire [2:0] stage2_pose = !grounded ? (rising ? 3'd5 : 3'd6) :
                             height != 32 || landing || braking ? 3'd7 : stride;
+    wire ending_laugh = (status == 4 || status == 3) && rescue_frame >= 84;
+    wire [11:0] ending_dounai_dx = world_x-(RESCUE_STATION_X+12'd41);
+    wire ending_on_dounai = ending_dounai_dx < 24;
+    wire [8:0] ending_y = y-(FLOOR-9'd32);
+    wire [1:0] ending_actor = ending_on_dounai ? 2'd3 : form;
+    // Frame 84 is the first laugh. Doubao leans four frames ahead of the player.
+    wire [4:0] laugh_beat = rescue_frame[4:0]-5'd20+(ending_on_dounai ? 5'd4 : 5'd0);
+    wire [1:0] laugh_pose = laugh_beat[4:3] == 3 ? 2'd1 : laugh_beat[4:3];
     wire [10:0] ix = world_x-item_x;
     wire [8:0] iy = y-item_y;
     wire [15:0] bumped = block_at(1'b0,bump_id);
@@ -136,6 +145,9 @@ module dragon_video (
     reg [4:0] sprite_x = 0, power_x = 0;
     reg [5:0] sprite_y = 0, stage2_x = 0;
     reg [575:0] stage2_row = 0;
+    reg [575:0] ending_row = 0;
+    reg [5:0] ending_x = 0;
+    reg ending_here = 0;
     reg [3:0] item_px = 0, item_py = 0, enemy_px = 0, enemy_py = 0;
     reg player_here = 0, coin_here = 0, item_here = 0, fire_here = 0, enemy_here = 0;
     reg turtle_here = 0, shell_here = 0;
@@ -161,6 +173,11 @@ module dragon_video (
         stage2_x <= facing_left ? 6'd47-{power_dx[4:0],h[0]} : {power_dx[4:0],h[0]};
         // Read the block ROM alongside the raster coordinates to keep the VGA latency.
         stage2_row <= stage2_rows[{stage2_pose,stage2_y}];
+        ending_here <= ending_laugh && ending_y < 32 && (ending_on_dounai || power_dx < 24);
+        if (ending_laugh) begin
+            ending_x <= ending_on_dounai ? {ending_dounai_dx[4:0],h[0]} : {power_dx[4:0],h[0]};
+            ending_row <= ending_rows[{ending_actor,laugh_pose,ending_y[4:0],v[0]}];
+        end
         player_here <= status != 1 && (form != 0 ? power_dx < 24 : dx < 16) && dy < height && (invincible == 0 || !invincible[2]);
         coin_here <= coin_next;
         item_here <= !intro && !cellar && item != 0 && ix < 14 && iy < 14;
@@ -176,14 +193,18 @@ module dragon_video (
     reg [11:0] ink, color, player_rgb, opening_sign;
     wire [9:0] stage2_offset = 4'd12*stage2_x;
     wire [11:0] stage2_rgb = stage2_row[stage2_offset+:12];
+    wire [9:0] ending_offset = 4'd12*ending_x;
+    wire [11:0] ending_rgb = ending_row[ending_offset+:12];
     wire [4:0] egg_bob = landing ? 5'd3 : !grounded && rising ? 5'd0 :
                         stride == 1 || stride == 3 ? 5'd2 : 5'd1;
     wire [2:0] egg = sprite_y >= egg_bob ?
         egg_pixel(sprite_x,sprite_y[4:0]-egg_bob) : 3'd0;
     wire [4:0] power_y = height == 32 ? sprite_y[5:1] : sprite_y[4:0];
-    wire [4:0] power_bob = landing || stride == 1 || stride == 3 ? 5'd1 : 5'd0;
+    wire [2:0] power_pose = bubble_blowing ? 3'd5 :
+                            status == 0 && grounded && !landing ? stride : 3'd0;
+    wire [4:0] power_bob = landing && !bubble_blowing ? 5'd1 : 5'd0;
     wire [11:0] power_rgb = power_y >= power_bob ?
-        power_dragon_pixel(power_x,power_y-power_bob) : 12'd0;
+        power_dragon_pixel(power_x,power_y-power_bob,power_pose) : 12'd0;
     wire hud_bean = sx >= 106 && sx < 120 && sy >= 8 && sy < 22;
     wire [11:0] bean = rescue_pixel(5,hud_bean ? sx-9'd105 : {1'b0,px},
                                      hud_bean ? sy-9'd7 : {1'b0,sy[3:0]});
@@ -200,14 +221,10 @@ module dragon_video (
         rescue_frame >= 84 ? 5'd13 : rescue_frame[6:2]-5'd8;
     wire [10:0] dounai_x = station_x-(11'd54-{6'b0,walk_from_gate});
     wire [8:0] dounai_y = sy-(rescue_frame < 84 && rescue_frame[2] ? 9'd182 : 9'd183);
-    wire dounai_here = at_station && rescue_frame > 32 && dounai_x < 24 && dounai_y < 25;
+    wire dounai_here = !ending_laugh && at_station && rescue_frame > 32 && dounai_x < 24 && dounai_y < 25;
     wire [5:0] dounai_px = {dounai_x[4:0],pixel_odd_x};
     wire [5:0] dounai_py = {dounai_y[4:0],pixel_odd_y};
-    // Move the raised hand most at the fingertips and keep the shoulder anchored.
-    wire [5:0] wave_offset = dounai_px < 11 ? 6'd3 :
-        dounai_px < 15 ? 6'd2 : dounai_px < 18 ? 6'd1 : 6'd0;
-    wire wave = rescue_frame >= 84 && rescue_frame[3] && dounai_py >= 13 && dounai_py < 30;
-    wire [11:0] dounai = dounai_pixel(dounai_px, wave ? dounai_py-wave_offset : dounai_py);
+    wire [11:0] dounai = dounai_pixel(dounai_px,dounai_py);
     wire [8:0] gate_bottom = 9'd205-(rescue_frame > 32 ? 9'd40 : {2'b0,rescue_frame});
     wire [7:0] cloud_x = sx[7:0]+{1'b0,camera[8:2]};
     wire cloud = (sy >= 61 && sy < 68 && cloud_x >= 24 && cloud_x < 64) ||
@@ -346,7 +363,8 @@ module dragon_video (
             2: player_rgb = power_rgb;
             default: player_rgb = 0;
         endcase
-        if (player_here && player_rgb != 0)
+        if (ending_here && ending_rgb != 0) color = ending_rgb;
+        if (!ending_laugh && player_here && player_rgb != 0)
             color = status == 5 && death_frame < 8 && death_frame[1] ? 12'hfff : player_rgb;
         if (sy < 32) begin
             color=sy == 30 ? 12'h7ac : sy == 31 ? 12'hdef : 12'h126;

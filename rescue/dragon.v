@@ -29,6 +29,7 @@ module dragon (
     dragon_controls keyboard (pixel_clk,ps2_clk,ps2_data,keys);
 
     wire frame_tick, facing_left, grounded, braking, rising, landing, cellar;
+    wire bubble_blowing;
     wire [5:0] pc_keys;
     wire [1:0] audio_state;
     wire [3:0] enemy_audio_count;
@@ -65,6 +66,7 @@ module dragon (
         .player_x(player_x), .camera(camera), .item_x(item_x), .feet(feet), .item_y(item_y),
         .height(height), .facing_left(facing_left), .grounded(grounded), .braking(braking),
         .form(form), .stride(stride), .rising(rising), .landing(landing), .status(status), .rescue_frame(rescue_frame), .death_frame(death_frame), .invincible(invincible),
+        .bubble_blowing(bubble_blowing),
         .cellar(cellar), .score(score), .coins(coins), .time_left(time_left), .lives(lives),
         .spent(spent), .collected(collected), .bump_id(bump_id), .bump_age(bump_age), .item(item),
         .enemy_positions(enemy_positions), .enemy_states(enemy_states), .enemy_drops(enemy_drops), .enemy_defeats(enemy_defeats),
@@ -74,6 +76,7 @@ module dragon (
         .clk(pixel_clk), .frame_tick(frame_tick), .player_x(player_x), .camera(camera),
         .item_x(item_x), .feet(feet), .item_y(item_y), .height(height), .facing_left(facing_left),
         .grounded(grounded), .braking(braking), .form(form), .stride(stride), .rising(rising), .landing(landing), .status(status), .rescue_frame(rescue_frame), .death_frame(death_frame),
+        .bubble_blowing(bubble_blowing),
         .invincible(invincible), .cellar(cellar), .score(score), .coins(coins),
         .time_left(time_left), .lives(lives), .spent(spent), .collected(collected),
         .bump_id(bump_id), .bump_age(bump_age), .item(item), .enemy_positions(enemy_positions),
