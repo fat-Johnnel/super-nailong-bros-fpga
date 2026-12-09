@@ -65,7 +65,7 @@ function [11:0] title_pixel;
         // The oversized cover mascot is a separate drawing from the playable egg.
         crest_x = x-9'd247;
         crest_y = y-9'd144;
-        crest = power_dragon_pixel(crest_x[5:1],crest_y[5:1]);
+        crest = power_dragon_pixel(crest_x[5:1],crest_y[5:1],3'd0);
         if (crest_x < 48 && crest_y < 64 && crest != 0) title_pixel = crest;
     end
 endfunction

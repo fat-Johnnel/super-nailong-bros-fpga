@@ -7,7 +7,7 @@ module dragon_game (
     output reg facing_left, grounded, braking,
     output reg [1:0] form,
     output reg [2:0] stride,
-    output wire rising, landing,
+    output wire rising, landing, bubble_blowing,
     output reg [6:0] invincible,
     output reg cellar,
     output reg [2:0] status,
@@ -33,6 +33,8 @@ module dragon_game (
     output wire [17:0] fire_heights,
     output wire [1:0] fire_live
 );
+    `include "dragon_map.vh"
+
     initial begin
         player_x = INTRO_SPAWN;
         camera = INTRO_CAMERA;
@@ -60,7 +62,6 @@ module dragon_game (
         item_y = 0;
         item = 0;
     end
-    `include "dragon_map.vh"
     localparam IDLE=0, INPUTS=1, MOVE_X=2, MOVE_Y=3, BUMP=4, COLLECT=5,
                ITEM=6, ENEMY=7, FIRE=8, FINISH=9;
     localparam PLAY=0, LOST=1, WON=3, RESCUE=4, DYING=5;
@@ -104,6 +105,8 @@ module dragon_game (
     reg signed [5:0] fvy [0:1];
     reg [6:0] fire_age [0:1];
     reg [1:0] fire_dir = 0;
+    reg [2:0] bubble_pose_frames = 0;
+    assign bubble_blowing = bubble_pose_frames != 0;
     reg fell = 0, lethal = 0;
     reg [8:0] old_feet = 208;
     reg old_grounded = 1;
@@ -182,6 +185,7 @@ module dragon_game (
             grounded <= 1; jump_hold <= 0; braking <= 0; stride <= 0;
             walk_clock <= 0; landing_frames <= 0;
             fire_age[0] <= 0; fire_age[1] <= 0;
+            bubble_pose_frames <= 0;
         end
     endtask
 
@@ -272,6 +276,7 @@ module dragon_game (
                 jump_edge <= jump && !last_jump;
                 last_attack <= attack;
                 fire_edge <= (run && !last_run) || (attack && !last_attack);
+                if (bubble_blowing) bubble_pose_frames <= bubble_pose_frames-1'b1;
                 scan <= 0; old_feet <= feet; old_grounded <= grounded;
                 fell <= 0; lethal <= 0;
                 if (new_game && !last_new_game) begin
@@ -299,6 +304,9 @@ module dragon_game (
                         if (status == WON || (status == LOST && lives == 0)) begin
                             lives <= 3; coins <= 0; score <= 0; form <= 0; height <= 16;
                         end
+                    end else if (status == WON) begin
+                        // Loop the last 32 frames without closing the gate or replaying the clear sound.
+                        rescue_frame <= rescue_frame == 127 ? 7'd96 : rescue_frame+1'b1;
                     end
                 end else if (!playing && !(movement_requested || (start && !wait_for_movement))) begin
                     phase <= IDLE;
@@ -434,6 +442,7 @@ module dragon_game (
                     end
                 end
                 if (player_x >= 0 && form == 2 && fire_edge && (fire_age[0] == 0 || fire_age[1] == 0)) begin
+                    bubble_pose_frames <= 3'd6;
                     if (fire_age[0] == 0) begin
                         fx[0] <= player_x+11'd7; fy[0] <= head+9'd12; fvy[0] <= 1;
                         fire_age[0] <= 85; fire_dir[0] <= facing_left;
@@ -546,6 +555,7 @@ module dragon_game (
                     death_audio_started <= !fell;
                     invincible <= 0; grounded <= 0; braking <= 0; stride <= 0;
                     landing_frames <= 0; fire_age[0] <= 0; fire_age[1] <= 0;
+                    bubble_pose_frames <= 0;
                     vy <= fell ? 9'sd64 : -9'sd96;
                 end else if (!cellar && player_x+12'sd15 >= GOAL_X && grounded && feet == FLOOR) begin
                     score <= add_score(score,24'h005000);
