@@ -1,0 +1,17 @@
+# Local prototypes and board backup from before this repository
+/dragon*
+/snake*
+/build_dragon.sh
+/nexys4ddr-flash.bin
+
+# Build outputs and local environments
+/rescue/dragon.bit
+/build/
+/.venv/
+__pycache__/
+*.vcd
+*.vvp
+.DS_Store
+/vivado*.log
+/vivado*.jou
+/.Xil/
